@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>问剑江湖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+<style>
+/* 布局：全屏画布 + 四角 HUD；水墨底、宣纸字、泥金描边、朱砂点睛。单一深色主题。 */
+:root{
+  color-scheme:dark;
+  --ink:#12100e; --panel:#1d1915; --panel2:#28221c; --line:#5a4a30;
+  --paper:#eadfc6; --dim:#a39a86; --gold:#d0a850; --cinnabar:#b8402e; --jade:#63b08c; --azure:#5f94d8;
+  --display:'Ma Shan Zheng','STKaiti','KaiTi','Kaiti SC',serif;
+  --body:'Songti SC','STSong','Noto Serif CJK SC','SimSun',serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--ink);color:var(--paper);font-family:var(--body);overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* ---------- HUD ---------- */
+#hud{position:absolute;inset:0;pointer-events:none}
+#hud>*{pointer-events:auto}
+.frame{background:linear-gradient(180deg,rgba(40,34,28,.92),rgba(24,20,17,.92));border:1px solid var(--line);box-shadow:0 0 0 1px #000,0 4px 14px rgba(0,0,0,.5)}
+#pinfo{position:absolute;left:12px;top:12px;display:flex;gap:10px;padding:8px 12px 8px 8px;border-radius:4px;align-items:center}
+#portrait{width:54px;height:54px;border:1px solid var(--gold);border-radius:50%;background:#2c2620}
+#pname{font-size:14px;margin-bottom:4px;white-space:nowrap}
+#pname b{color:var(--gold);font-weight:normal;margin-left:6px}
+.bar{position:relative;width:170px;height:13px;background:#0c0a09;border:1px solid #000;margin-top:3px}
+.bar i{position:absolute;left:0;top:0;bottom:0;display:block}
+.bar span{position:absolute;inset:0;text-align:center;font-size:10px;line-height:12px;text-shadow:0 1px 1px #000;font-variant-numeric:tabular-nums}
+#hpb{background:linear-gradient(180deg,#d8553e,#8f2a1c)} #mpb{background:linear-gradient(180deg,#5f94d8,#2c4f8f)}
+#mapbox{position:absolute;right:12px;top:12px;width:184px;padding:6px;border-radius:4px}
+#mapname{font-family:var(--display);font-size:20px;text-align:center;color:var(--gold);line-height:1.2}
+#mapname small{font-family:var(--body);font-size:11px;color:var(--dim);margin-left:6px}
+#mini{display:block;width:170px;height:114px;margin:4px auto 0;border:1px solid #000;background:#000}
+#qtrack{font-size:12px;line-height:1.5;margin-top:6px;padding:4px 2px 0;border-top:1px solid var(--line);color:var(--paper)}
+#qtrack b{color:var(--gold);font-weight:normal}
+#log{position:absolute;left:12px;bottom:14px;width:min(340px,46vw);font-size:13px;line-height:1.55;pointer-events:none!important;text-shadow:0 1px 2px #000,0 0 4px #000}
+#log div{animation:fade 9s forwards}
+#log .g{color:var(--gold)} #log .r{color:#ff8a78} #log .j{color:#8fe0b4}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#bar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:6px 8px 8px;border-radius:4px}
+#xp{height:5px;background:#0c0a09;border:1px solid #000;margin-bottom:6px;position:relative}
+#xpb{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#8a6a2a,var(--gold))}
+#slots{display:flex;gap:6px}
+.slot{position:relative;width:48px;height:48px;border:1px solid var(--line);background:radial-gradient(circle at 50% 35%,#3a3128,#18140f);border-radius:4px;padding:0;overflow:hidden}
+.slot .ic{font-family:var(--display);font-size:28px;line-height:46px;display:block;text-align:center}
+.slot .key{position:absolute;left:3px;top:1px;font-size:10px;color:var(--dim)}
+.slot .n{position:absolute;right:3px;bottom:1px;font-size:11px;font-variant-numeric:tabular-nums;text-shadow:0 1px 1px #000}
+.slot .cd{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);pointer-events:none}
+.slot.locked .ic{opacity:.18}
+.slot .lock{position:absolute;inset:0;font-size:11px;color:var(--dim);display:none;align-items:center;justify-content:center}
+.slot.locked .lock{display:flex}
+.slot.nomp{filter:saturate(.3) brightness(.7)}
+.slot.sep{margin-left:10px}
+.slot .rb{display:none;position:absolute;right:0;top:0;font-size:9px;line-height:1.3;padding:0 3px;background:var(--gold);color:#1a1410}
+.slot.rsel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(208,168,80,.5)}
+.slot.rsel .rb{display:block}
+#menu{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+#menu button{position:relative;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:radial-gradient(circle at 50% 30%,#3a3128,#18140f);font-family:var(--display);font-size:22px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+#menu button:hover,.slot:hover{border-color:var(--gold)}
+#menu .dot{position:absolute;right:0;top:0;width:11px;height:11px;border-radius:50%;background:var(--cinnabar);border:1px solid #000}
+#banner{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-family:var(--display);font-size:64px;color:var(--paper);text-shadow:0 0 18px #000,0 2px 4px #000;pointer-events:none;opacity:0;white-space:nowrap}
+#banner.show{animation:banner 2.6s ease-out}
+@keyframes banner{0%{opacity:0;letter-spacing:.6em}20%{opacity:1;letter-spacing:.2em}75%{opacity:1}100%{opacity:0;letter-spacing:.2em}}
+
+/* ---------- 面板 ---------- */
+.win{position:absolute;top:50%;transform:translateY(-50%);width:340px;max-width:calc(100vw - 32px);max-height:calc(100% - 150px);display:flex;flex-direction:column;border-radius:4px}
+#winL{left:max(16px,calc(50% - 356px))} #winR{left:min(calc(100% - 356px),calc(50% + 16px))}
+.win header{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-family:var(--display);font-size:22px;color:var(--gold)}
+.win header button{background:none;border:0;font-size:18px;color:var(--dim);width:28px;height:28px}
+.win .body{padding:12px;overflow-y:auto;font-size:13px;line-height:1.6}
+.btn{background:linear-gradient(180deg,#4a3c26,#2c2318);border:1px solid var(--gold);color:var(--paper);padding:5px 14px;border-radius:3px;font-size:13px}
+.btn:hover{background:linear-gradient(180deg,#5c4a2e,#35291b)}
+.btn.red{border-color:var(--cinnabar)} .btn.sm{padding:1px 8px;font-size:12px}
+.btn:disabled{opacity:.4;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.cell{position:relative;aspect-ratio:1;border:1px solid #3a3024;background:#14110e;border-radius:3px;font-family:var(--display);font-size:24px;display:flex;align-items:center;justify-content:center;padding:0}
+.cell.sel{box-shadow:0 0 0 2px var(--gold)}
+.cell .n{position:absolute;right:2px;bottom:0;font-family:var(--body);font-size:10px;color:var(--paper)}
+.detail{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);min-height:92px}
+.detail h4{margin:0 0 2px;font-size:15px;font-weight:normal}
+.detail .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.dim{color:var(--dim)} .gold{color:var(--gold)} .jade{color:#8fe0b4} .bad{color:#ff8a78}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0}
+.eq{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.eq button{background:#14110e;border:1px solid #3a3024;border-radius:3px;padding:6px 4px;font-size:12px;line-height:1.4;min-height:54px}
+.eq button small{display:block;color:var(--dim)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sk{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed #3a3024}
+.sk .ico{flex:none;width:44px;height:44px;border:1px solid var(--line);border-radius:4px;font-family:var(--display);font-size:26px;display:flex;align-items:center;justify-content:center;background:#14110e}
+.sk.off{opacity:.5}
+.sk h4{margin:0;font-size:14px;font-weight:normal;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.sk p{margin:2px 0 0;color:var(--dim);font-size:12px;line-height:1.5}
+.shop .row{border-bottom:1px dashed #3a3024;padding:5px 0}
+
+/* ---------- 对话 ---------- */
+#dialog{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:14px 18px;border-radius:4px}
+#dialog h3{margin:0 0 6px;font-family:var(--display);font-size:22px;font-weight:normal;color:var(--gold)}
+#dialog p{margin:0 0 12px;font-size:15px;line-height:1.75}
+#dialog .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#dead{position:absolute;inset:0;background:rgba(20,0,0,.55);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#dead h2{font-family:var(--display);font-size:54px;font-weight:normal;margin:0;color:#e8c8c0;text-shadow:0 0 20px #000}
+
+/* ---------- 标题与选门派 ---------- */
+#title{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,#2e2a26 0%,#12100e 70%);display:flex;flex-direction:column;align-items:center;overflow-y:auto;padding:24px 16px}
+#title .inner{margin:auto;width:100%;max-width:920px;display:flex;flex-direction:column;align-items:center;gap:18px}
+#title h1{font-family:var(--display);font-weight:normal;font-size:clamp(56px,11vw,104px);margin:0;letter-spacing:.12em;color:var(--paper);text-shadow:0 0 30px rgba(208,168,80,.35)}
+#title h1 span{color:var(--cinnabar)}
+#title .sub{color:var(--dim);font-size:15px;letter-spacing:.3em;text-align:center}
+#title .big{font-family:var(--display);font-size:26px;padding:8px 44px}
+.sects{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;width:100%}
+.sect{background:linear-gradient(180deg,#28221c,#18140f);border:1px solid var(--line);border-radius:4px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.sect canvas{align-self:center;width:96px;height:110px}
+.sect h3{margin:0;font-family:var(--display);font-weight:normal;font-size:26px;text-align:center}
+.sect .tag{font-size:12px;text-align:center;color:var(--dim)}
+.sect p{margin:0;font-size:12.5px;line-height:1.6;color:var(--paper)}
+.sect.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 22px rgba(208,168,80,.25)}
+.namerow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+#nm{font:inherit;font-size:16px;background:#14110e;border:1px solid var(--line);color:var(--paper);padding:7px 10px;width:170px;border-radius:3px}
+.help{color:var(--dim);font-size:12px;text-align:center;line-height:1.8}
+@media (max-width:760px){
+  .sects{grid-template-columns:repeat(2,1fr)}
+  #mapbox{width:128px} #mini{width:114px;height:76px} #mapname{font-size:16px} #qtrack{font-size:11px}
+  .bar{width:120px}
+  #bar{bottom:62px} .slot{width:42px;height:42px} .slot .ic{font-size:24px;line-height:40px} #slots{gap:4px}
+  #log{bottom:120px} #winL,#winR{left:16px} #winR{top:auto;bottom:120px;transform:none;max-height:45%} #winL{top:76px;transform:none;max-height:40%}
+  #dialog{bottom:120px}
+}
+@media (prefers-reduced-motion:reduce){#banner.show{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" hidden>
+  <div id="pinfo" class="frame">
+    <canvas id="portrait" width="108" height="108"></canvas>
+    <div>
+      <div id="pname"></div>
+      <div class="bar"><i id="hpb"></i><span id="hpt"></span></div>
+      <div class="bar"><i id="mpb"></i><span id="mpt"></span></div>
+    </div>
+  </div>
+  <div id="mapbox" class="frame">
+    <div id="mapname"></div>
+    <canvas id="mini" width="170" height="114"></canvas>
+    <div id="qtrack"></div>
+  </div>
+  <div id="log"></div>
+  <div id="banner"></div>
+  <div id="bar" class="frame">
+    <div id="xp" title="修为"><div id="xpb"></div></div>
+    <div id="slots"></div>
+  </div>
+  <div id="menu">
+    <button data-act="panel" data-arg="char" title="人物 (C)">人<i class="dot" id="dotC" hidden></i></button>
+    <button data-act="panel" data-arg="bag" title="背包 (B)">包</button>
+    <button data-act="panel" data-arg="skill" title="武功 (K)">武<i class="dot" id="dotK" hidden></i></button>
+    <button data-act="panel" data-arg="quest" title="任务 (L)">任</button>
+    <button data-act="mute" id="muteBtn" title="音效开关">音</button>
+  </div>
+  <div id="winL" class="win frame" hidden><header><span id="winLt"></span><button data-act="closeL" aria-label="关闭">✕</button></header><div class="body" id="winLb"></div></div>
+  <div id="winR" class="win frame" hidden><header><span>背包</span><button data-act="closeR" aria-label="关闭">✕</button></header><div class="body" id="winRb"></div></div>
+  <div id="dialog" class="frame" hidden></div>
+  <div id="dead" hidden><h2>胜败乃兵家常事</h2><div class="dim">损失一成银两，回村疗伤后再战</div><button class="btn" data-act="revive">回青石村疗伤</button></div>
+</div>
+
+<div id="title">
+  <div class="inner" id="t-main">
+    <h1>问剑<span>江湖</span></h1>
+    <div class="sub">青石村少年 · 一人一剑 · 名动四方</div>
+    <button class="btn big" data-act="newgame">初入江湖</button>
+    <button class="btn big" data-act="continue" id="contBtn" hidden>重返江湖</button>
+    <div class="help">全程可用鼠标：左键点地面移动、点敌人攻击、点人物对话　右键施展选中的武功（按住连发）<br>滚轮或右键点技能栏切换右键武功　左键点技能栏、药品、右下角按钮直接使用<br>键盘可选：WASD 移动　1–5 武功　Q / E 服药　C 人物　B 背包　K 武功　L 任务　空格 锁定最近的敌人</div>
+  </div>
+  <div class="inner" id="t-sect" hidden>
+    <div class="sub">择一门派，定一生武学</div>
+    <div class="sects" id="sects"></div>
+    <div class="namerow">
+      <label for="nm">侠名</label><input id="nm" maxlength="8" value="云舒" autocomplete="off">
+      <button class="btn big" data-act="start">踏入江湖</button>
+      <button class="btn" data-act="back">返回</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/art.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
