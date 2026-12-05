@@ -21,9 +21,11 @@ let P = null;
 const G = { map: null, maps: {}, mons: [], npcs: [], proj: [], zones: [], fx: [], parts: [], texts: [], drops: [], timers: [], amb: [], stock: {}, cam: { x: 0, y: 0 }, time: 0, shake: 0, running: false, dlg: null, hover: null };
 const input = { keys: {}, mx: 0, my: 0, down: false, drag: false, type: 'mouse' };
 const ui = { rsk: 0, L: null, R: false, sel: -1, shop: null, hudT: 0, saveT: 0, fullT: 0 };
-let W = 0, H = 0, DPR = 1, Z = 1;
+/* 像素风：世界先画到低分辨率画布 LC（1 像素 = 2 个屏幕空间单位），再按整数倍 PX 放大；文字另在高清层绘制 */
+const SL = .5, LC = document.createElement('canvas'), LG = LC.getContext('2d', { willReadFrequently: true });
+let W = 0, H = 0, DPR = 1, Z = 1, PX = 3, LW = 0, LH = 0, LQ = null;
 
-function resize() { DPR = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; Z = clamp(Math.min(W, H) / 700, .62, 1.3); }
+function resize() { DPR = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; PX = clamp(Math.round(H / 310), 2, 6); Z = PX * SL; LW = Math.ceil(W / PX); LH = Math.ceil(H / PX); LC.width = LW; LC.height = LH; }
 addEventListener('resize', resize); resize();
 
 /* ================= 音效 ================= */
@@ -169,7 +171,7 @@ function useItem(i) {
 }
 
 /* ================= 怪物 ================= */
-function hgt(m) { const s = m.T.s || 1; return ({ human: 68, bat: 46, ghost: 48, boar: 30, wolf: 32, fox: 32 }[m.T.look] || 20) * s; }
+function hgt(m) { const s = m.T.s || 1; if (m.T.look === 'human') return s >= 1.4 ? 136 : 68; return ({ human: 68, bat: 46, ghost: 48, boar: 30, wolf: 32, fox: 32 }[m.T.look] || 20) * s; }
 function mkMon(t, x, y) { const T = MON[t], st = mstat(T); return { t, T, x, y, hx: x, hy: y, size: T.size, hp: st.hp, maxHp: st.hp, atk: st.atk, def: st.def, aggro: false, returning: false, stun: 0, slow: 0, cd: rand(0, 1), wind: 0, wt: rand(0, 3), wx: x, wy: y, face: 1, walk: rand(0, 6), atkAnim: 1, flash: 0, dead: false, respawn: 0, sp: rand(3, 6), spn: 0, fade: 1 }; }
 function killMon(m) {
   m.dead = true; m.respawn = m.T.boss ? 60 : rand(10, 16); if (P.tgt === m) P.tgt = null;
@@ -182,7 +184,7 @@ function killMon(m) {
   const q = QUESTS[P.q.i]; if (q && P.q.state === 'active' && q.kill === m.t && P.q.c < q.n) { P.q.c++; if (P.q.c >= q.n) { msg(`「${q.name}」已办妥，回去复命吧`, 'g'); sfx('lvl'); } }
   if (m.T.boss) { msg(`${m.T.name} 已被击败！`, 'g'); shake(8); }
 }
-function moveE(e, tx, ty, sp, dt) { const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy); if (d < 1) return true; const st = Math.min(d, sp * dt); e.x += dx / d * st; e.y += dy / d * st; e.walk += dt * 11; const sd = dx - dy; if (Math.abs(sd) > .3 * d) e.face = sd > 0 ? 1 : -1; if (Math.abs(dx + dy) > .25 * d) e.back = dx + dy < 0; return d <= st; }
+function moveE(e, tx, ty, sp, dt) { const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy); if (d < 1) return true; const st = Math.min(d, sp * dt); e.x += dx / d * st; e.y += dy / d * st; e.walk += dt * 11; e.mv = G.time; const sd = dx - dy; if (Math.abs(sd) > .3 * d) e.face = sd > 0 ? 1 : -1; if (Math.abs(dx + dy) > .25 * d) e.back = dx + dy < 0; return d <= st; }
 function pushOut(e, r) { for (const o of G.map.obs) { const dx = e.x - o.x, dy = e.y - o.y, rr = o.r + r; if (Math.abs(dx) < rr && Math.abs(dy) < rr) { const d = Math.hypot(dx, dy); if (d < rr) { if (d < .01) { e.x += rr; } else { e.x = o.x + dx / d * rr; e.y = o.y + dy / d * rr; } } } } const b = G.map.bounds; e.x = clamp(e.x, b[0], b[2]); e.y = clamp(e.y, b[1], b[3]); }
 function updMon(m, dt) {
   const T = m.T;
@@ -280,7 +282,7 @@ function enterMap(id, x, y) {
   G.npcs = (d.npcs || []).map(n => { const o = Object.assign({ face: 1, walk: 0 }, n); if (n.envoy) Object.assign(o, { name: S.envoy, robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon }); if (n.master) Object.assign(o, { name: MASTERS[P.sect], robe: S.robe, trim: '#d0a850', hair: '#e0e0e0', weapon: S.weapon, s: 1.12 }); return o; });
   for (let i = 0; i < (d.crowd || 0); i++) { const rd = pick(d.roads), k = Math.random() * (rd.length - 1) | 0, t = Math.random(), x0 = rd[k][0] + (rd[k + 1][0] - rd[k][0]) * t, y0 = rd[k][1] + (rd[k + 1][1] - rd[k][1]) * t; const n = { crowd: true, name: '', x: clamp(x0 + rand(-30, 30), m.bounds[0], m.bounds[2]), y: clamp(y0 + rand(-30, 30), m.bounds[1], m.bounds[3]), robe: pick(['#7a6a55', '#5a6a7a', '#8a5a4a', '#5f7a5a', '#8a7a9a', '#b0a080', '#4a5568']), trim: '#2a2019', hair: pick(['#1d1a18', '#3a2a22', '#888']), weapon: 'none', face: 1, walk: 0, wt: rand(0, 4), bub: 0, s: rand(.9, 1.02) }; n.hx = n.wx = n.x; n.hy = n.wy = n.y; G.npcs.push(n); }
   if (d.safe) { P.home = id; if (!P.seen.includes(id)) { P.seen.push(id); if (d.city) msg(`初到 <b>${d.name}</b>。驿站车夫可送你往返去过的城镇`, 'j'); } }
-  G.amb = []; for (let i = 0; i < 44; i++) G.amb.push({ x: Math.random(), y: Math.random(), v: rand(.6, 1.4), ph: rand(0, 6), s: rand(.7, 1.3) });
+  G.amb = []; for (let i = 0; i < 44; i++) G.amb.push({ x: Math.random(), y: Math.random(), v: rand(.6, 1.4), ph: rand(0, 6), s: rand(.7, 1.3) * 1.9 });
   $('#mapname').innerHTML = esc(d.name) + (d.lv ? `<small>${d.lv} 级</small>` : d.city ? '<small>城</small>' : '');
   const b = $('#banner'); b.textContent = d.name; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   const s = I(P.x, P.y); G.cam.x = s[0] - W / Z / 2; G.cam.y = s[1] - 20 - H / Z / 2; save();
@@ -365,12 +367,12 @@ function ell(x, y, rx, ry) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); 
 function cir(x, y, r) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
 function quad(p, fill) { g.fillStyle = fill; g.beginPath(); g.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]); g.closePath(); g.fill(); }
 function box(x0, y0, x1, y1, z0, z1, col) { quad([I(x0, y1, z0), I(x1, y1, z0), I(x1, y1, z1), I(x0, y1, z1)], shade(col, .82)); quad([I(x1, y1, z0), I(x1, y0, z0), I(x1, y0, z1), I(x1, y1, z1)], shade(col, .6)); quad([I(x0, y0, z1), I(x1, y0, z1), I(x1, y1, z1), I(x0, y1, z1)], col); }
-function label(x, y, str, color, size) { g.font = `${size || 12}px ${FONT}`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(str, x, y); g.fillStyle = color; g.fillText(str, x, y); }
+function label(x, y, str, color, size) { if (LQ) { LQ.push([x, y, str, color, size || 12, g.globalAlpha]); return; } g.font = `${size || 12}px ${FONT}`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(str, x, y); g.fillStyle = color; g.fillText(str, x, y); }
 let sT = [1, 0, 0, 1, 0, 0];
 function setS() { g.setTransform(sT[0], 0, 0, sT[3], sT[4], sT[5]); }                                   // 屏幕空间
 function setG() { const s = sT[0]; g.setTransform(K * s, K * .5 * s, -K * s, K * .5 * s, sT[4], sT[5]); } // 地面空间（世界坐标直接画）
 
-function drawMonBody(m, x, y) {
+function drawMonVec(m, x, y) {
   const T = m.T, o = { color: T.color, s: T.s || 1, face: m.face, walk: m.walk, atk: m.atkAnim < 1 ? m.atkAnim : -1, red: m.aggro }, t = G.time;
   switch (T.look) {
     case 'human': drawHuman(x, y, { robe: T.color, trim: T.trim || '#222', weapon: T.weapon, face: m.face, back: m.back, band: T.weapon === 'saber' && !T.boss, walk: m.walk, atk: o.atk, s: o.s, skin: T.skin, hair: T.hair, bald: T.bald }); break;
@@ -394,8 +396,8 @@ function drawMon(m) {
   if (show) { const bw = T.boss ? 90 : 36, by = y - h - 9; g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x - bw / 2 - 1, by - 1, bw + 2, 6); g.fillStyle = T.boss ? '#e0503a' : '#c8402e'; g.fillRect(x - bw / 2, by, bw * clamp(m.hp / m.maxHp, 0, 1), 4); label(x, by - 5, `${T.name} ${T.lv}级`, T.boss ? '#ffb84a' : T.lv > P.lv + 3 ? '#ff8a78' : '#eadfc6', T.boss ? 14 : 11); }
 }
 function drawNpc(n) {
-  const s = I(n.x, n.y), x = s[0], y = s[1], sc = n.s || 1; drawHuman(x, y, { robe: n.robe, trim: n.trim, hair: n.hair, bald: n.bald, weapon: n.weapon, face: n.face, back: n.crowd && n.back, walk: n.walk, atk: -1, s: sc });
-  if (n.crowd) { if (n.bub > 0) { g.globalAlpha = Math.min(1, n.bub); g.font = `12px ${FONT}`; const w = g.measureText(n.say1).width + 14; g.fillStyle = 'rgba(234,223,198,.94)'; g.fillRect(x - w / 2, y - 98, w, 20); g.fillStyle = '#2a2019'; g.textAlign = 'center'; g.fillText(n.say1, x, y - 84); g.globalAlpha = 1; } return; }
+  const s = I(n.x, n.y), x = s[0], y = s[1], sc = n.s || 1; drawHuman(x, y, { robe: n.robe, trim: n.trim, hair: n.hair, bald: n.bald, weapon: n.weapon, face: n.face, back: n.crowd && n.back, walk: n.walk, moving: G.time - (n.mv || -9) < .12, atk: -1, s: 1 });
+  if (n.crowd) { if (n.bub > 0 && LQ) LQ.push([x, y - 84, n.say1, 'bubble', 12, Math.min(1, n.bub)]); return; }
   label(x, y - 76 * sc, n.name, G.hover === n ? '#fff' : '#bfe6c8', 12);
   const q = QUESTS[P.q.i]; if (!q) return; let mk = null, col = '#ffd75e';
   if (P.q.state === 'none' && q.npc === n.id) mk = '!'; else if (P.q.state === 'active' && (q.to || q.npc) === n.id) { mk = '?'; if (q.kill && P.q.c < q.n) col = '#9a9a9a'; }
@@ -509,9 +511,10 @@ function drawTopFx() {
 
 /* ================= 渲染主流程 ================= */
 function render() {
-  const m = G.map, d = m.def, s = DPR * Z, shx = G.shake ? rand(-G.shake, G.shake) : 0, shy = G.shake ? rand(-G.shake, G.shake) : 0;
-  const cx = G.cam.x + shx, cy = G.cam.y + shy, VW = W / Z, VH = H / Z;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = d.dark ? '#07080c' : '#16130f'; g.fillRect(0, 0, cv.width, cv.height);
+  g = LG; LQ = [];
+  const m = G.map, d = m.def, s = SL, shx = G.shake ? rand(-G.shake, G.shake) : 0, shy = G.shake ? rand(-G.shake, G.shake) : 0;
+  const cx = Math.round((G.cam.x + shx) * SL) / SL, cy = Math.round((G.cam.y + shy) * SL) / SL, VW = W / Z, VH = H / Z;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = d.dark ? '#07080c' : '#16130f'; g.fillRect(0, 0, LW, LH);
   sT = [s, 0, 0, s, -cx * s, -cy * s];
   setG(); const cs = [inv(cx, cy), inv(cx + VW, cy), inv(cx, cy + VH), inv(cx + VW, cy + VH)];
   const x0 = clamp(Math.floor(Math.min(...cs.map(c => c.x))), 0, m.w), x1 = clamp(Math.ceil(Math.max(...cs.map(c => c.x))), 0, m.w), y0 = clamp(Math.floor(Math.min(...cs.map(c => c.y))), 0, m.h), y1 = clamp(Math.ceil(Math.max(...cs.map(c => c.y))), 0, m.h);
@@ -527,11 +530,13 @@ function render() {
   list.push([P.x + P.y, 3, P]); list.sort((a, b) => a[0] - b[0]);
   for (const [, k, o] of list) {
     if (k === 0) drawDecor(o); else if (k === 1) drawNpc(o); else if (k === 2) drawMon(o);
-    else if (!P.dead) { const q = I(P.x, P.y), S = SECTS[P.sect]; if (P.buffs.bell) { g.fillStyle = 'rgba(255,208,96,.22)'; g.strokeStyle = 'rgba(255,220,130,.8)'; g.lineWidth = 2; g.beginPath(); g.ellipse(q[0], q[1] - 34, 30, 46, 0, 0, TAU); g.fill(); g.stroke(); } if (P.invul > 0 && P.dash) g.globalAlpha = .6; drawHuman(q[0], q[1], { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon, face: P.face, back: P.back, walk: P.walk, atk: P.atkAnim < 1 ? P.atkAnim : -1, s: 1.08 }); g.globalAlpha = 1; label(q[0], q[1] - 82, P.name, '#ffe9a8', 12); }
+    else if (!P.dead) { const q = I(P.x, P.y), S = SECTS[P.sect]; if (P.buffs.bell) { g.fillStyle = 'rgba(255,208,96,.22)'; g.strokeStyle = 'rgba(255,220,130,.8)'; g.lineWidth = 2; g.beginPath(); g.ellipse(q[0], q[1] - 34, 30, 46, 0, 0, TAU); g.fill(); g.stroke(); } if (P.invul > 0 && P.dash) g.globalAlpha = .6; drawHuman(q[0], q[1], { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon, face: P.face, back: P.back, walk: P.walk, moving: G.time - (P.mv || -9) < .12, atk: P.atkAnim < 1 ? P.atkAnim : -1, s: 1 }); g.globalAlpha = 1; label(q[0], q[1] - 82, P.name, '#ffe9a8', 12); }
   }
+  /* 被树木房屋挡住时，半透明再画一次主角，免得找不到人 */
+  if (!P.dead) { const q = I(P.x, P.y), S = SECTS[P.sect]; g.globalAlpha = .32; drawHuman(q[0], q[1], { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon, face: P.face, back: P.back, walk: P.walk, moving: G.time - (P.mv || -9) < .12, atk: P.atkAnim < 1 ? P.atkAnim : -1, s: 1 }); g.globalAlpha = 1; }
   drawWalls(true); drawTopFx();
   /* 屏幕层：氛围粒子、洞穴黑暗、色调 */
-  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
   if (d.tint) { g.fillStyle = d.tint; g.fillRect(0, 0, W, H); }
   if (d.dark) { const q = I(P.x, P.y), px = (q[0] - cx) * Z, py = (q[1] - 24 - cy) * Z, gr = g.createRadialGradient(px, py, 70 * Z, px, py, 430 * Z); gr.addColorStop(0, 'rgba(4,6,12,0)'); gr.addColorStop(1, 'rgba(4,6,12,.86)'); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
   { const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .45, W / 2, H / 2, Math.max(W, H) * .75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(8,6,4,.5)'); g.fillStyle = vg; g.fillRect(0, 0, W, H); if (!d.dark && !d.snow) { g.fillStyle = 'rgba(255,200,120,.045)'; g.fillRect(0, 0, W, H); } }
@@ -543,7 +548,21 @@ function render() {
     else if (A === 'snow') { x = (a.x * W + Math.sin(t + a.ph) * 26 + t * 12) % W; y = (a.y * H + t * 55 * a.v) % H; g.fillStyle = 'rgba(255,255,255,.85)'; cir(x, y, 2.2 * a.s); }
     else { x = (a.x * W + t * 36 * a.v) % W; y = (a.y * H + t * 26 * a.v + Math.sin(t * 2 + a.ph) * 14) % H; g.fillStyle = A === 'petal' ? 'rgba(255,190,215,.8)' : A === 'maple' ? 'rgba(225,110,45,.8)' : 'rgba(150,200,110,.7)'; g.beginPath(); g.ellipse(x, y, 4.5 * a.s, 2.2 * a.s, t * 2 * a.v + a.ph, 0, TAU); g.fill(); }
   }
-  drawMini();
+  /* 颜色分级 + 有序抖动，放大到屏幕，再画高清文字 */
+  posterize(); g = ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(LC, 0, 0, LW, LH, 0, 0, LW * PX * DPR, LH * PX * DPR);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); const q = LQ; LQ = null; g.textAlign = 'center'; g.lineJoin = 'round';
+  for (const [x, y, str, color, size, al] of q) {
+    const X = (x - cx) * Z, Y = (y - cy) * Z; g.globalAlpha = al; g.font = `${Math.round(size * 1.12)}px ${FONT}`;
+    if (color === 'bubble') { const w = g.measureText(str).width + 14; g.fillStyle = 'rgba(234,223,198,.95)'; g.fillRect(X - w / 2, Y - 15, w, 21); g.strokeStyle = '#2a2019'; g.lineWidth = 1; g.strokeRect(X - w / 2 + .5, Y - 14.5, w - 1, 20); g.fillStyle = '#2a2019'; g.fillText(str, X, Y); }
+    else { g.lineWidth = 3.5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(str, X, Y); g.fillStyle = color; g.fillText(str, X, Y); }
+  }
+  g.globalAlpha = 1; drawMini();
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], QT = new Uint8Array(320); for (let i = 0; i < 320; i++) QT[i] = clamp(Math.round((i - 32) / 14) * 14, 0, 255);
+function posterize() {
+  let im; try { im = LG.getImageData(0, 0, LW, LH); } catch (e) { return; } const p = im.data; let i = 0;
+  for (let y = 0; y < LH; y++) { const by = (y & 3) << 2; for (let x = 0; x < LW; x++, i += 4) { const dd = 32 + ((BAYER[by | (x & 3)] - 7.5) * .9 | 0); p[i] = QT[p[i] + dd]; p[i + 1] = QT[p[i + 1] + dd]; p[i + 2] = QT[p[i + 2] + dd]; } }
+  LG.putImageData(im, 0, 0);
 }
 const mini = $('#mini').getContext('2d');
 function drawMini() {
@@ -568,7 +587,7 @@ function questText() {
   return `<b>${q.name}</b><br>去${MAPS[NPCI[to].map].name}找${npcName(to)}复命`;
 }
 function buildHud() {
-  const S = SECTS[P.sect], pc = $('#portrait'), old = g; g = pc.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 108, 108); g.save(); g.translate(52, 200); g.scale(2.7, 2.7); drawHuman(0, 0, { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: 'none', face: 1, walk: 0, atk: -1 }); g.restore(); g = old;
+  const S = SECTS[P.sect], pc = $('#portrait'), old = g; g = pc.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 108, 108); g.save(); g.translate(54, 140); g.scale(3, 3); drawHuman(0, 0, { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: 'none', face: 1, walk: 0, atk: -1 }); g.restore(); g = old;
   $('#slots').innerHTML = actives().map((s, i) => `<button class="slot" data-act="slot" data-arg="${i}" title="${s.name}"><span class="ic" style="color:${S.color}">${s.icon}</span><span class="key">${i + 1}</span><i class="cd"></i><span class="lock">${s.unlock}级</span><span class="rb">右键</span></button>`).join('') +
     `<button class="slot sep" data-act="pot" data-arg="hp" title="疗伤药 (Q)"><span class="ic" style="color:#e06a5a">药</span><span class="key">Q</span><span class="n" id="nHp"></span><i class="cd"></i></button><button class="slot" data-act="pot" data-arg="mp" title="回气药 (E)"><span class="ic" style="color:#6aa8ff">气</span><span class="key">E</span><span class="n" id="nMp"></span><i class="cd"></i></button>`;
 }
@@ -719,7 +738,7 @@ function frame(now) {
 }
 (function initTitle() {
   $('#sects').innerHTML = Object.keys(SECTS).map(k => { const S = SECTS[k]; return `<button class="sect ${k === selSect ? 'sel' : ''}" data-act="pickSect" data-arg="${k}"><canvas width="192" height="220" data-sect="${k}"></canvas><h3 style="color:${S.color}">${S.name}</h3><div class="tag">${S.tag}</div><p>${S.desc}</p><p class="dim">武功：${S.skills.map(s => s.name).join('、')}</p></button>`; }).join('');
-  document.querySelectorAll('.sect canvas').forEach(c => { const S = SECTS[c.dataset.sect], old = g; g = c.getContext('2d'); g.save(); g.translate(92, 208); g.scale(2.9, 2.9); drawHuman(0, 0, { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon, face: 1, walk: 0, atk: -1 }); g.restore(); g = old; });
+  document.querySelectorAll('.sect canvas').forEach(c => { const S = SECTS[c.dataset.sect], old = g; g = c.getContext('2d'); g.save(); g.translate(84, 196); g.scale(4, 4); drawHuman(0, 0, { robe: S.robe, trim: S.trim, hair: S.hair, bald: S.bald, weapon: S.weapon, face: 1, walk: 0, atk: -1 }); g.restore(); g = old; });
   if (loadSave()) $('#contBtn').hidden = false;
   requestAnimationFrame(frame);
 })();
